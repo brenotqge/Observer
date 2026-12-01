@@ -1,265 +1,286 @@
-# Roteiro de vídeo — GoNginx Observer
+# Roteiro da apresentação presencial — GoNginx Observer
 
-Duração máxima: 10 minutos.
+**Formato:** apresentação com slides editáveis e demonstração executada ao vivo.  
+**Duração sugerida:** 12–13 minutos, incluindo aproximadamente 2 minutos de demonstração.  
+**Material:** `GoNginx_Observer_Apresentacao.pptx` e os diagramas da pasta `goninx_assets/`.
 
-## Objetivo do vídeo
+## Narrativa central
 
-Apresentar o problema, a escolha de Go, a arquitetura do projeto, a experiência
-dos usuários e uma demonstração prática. O roteiro combina explicação técnica
-com exemplos visuais, sem depender de conhecimento prévio.
+A apresentação deve contar uma história única:
 
-## 0:00–0:45 — Abertura
+1. **Problema:** o NGINX Open Source gera logs, mas não oferece a experiência de painel operacional que o projeto quer demonstrar. A experiência avançada de monitoramento e dashboard está associada ao NGINX Plus, a edição comercial.
+2. **Proposta:** criar uma camada própria, independente e simples, que lê os logs existentes sem modificar o NGINX nem depender do NGINX Plus.
+3. **Tecnologias:** identifique a stack de linguagem, servidor, containers, interface, formatos e ferramentas de qualidade.
+4. **Escolha técnica:** Go combina concorrência simples, processamento paralelo, binário pequeno e implantação enxuta para esse serviço contínuo.
+5. **Arquitetura:** explicar o caminho do evento e por que o pipeline usa filas limitadas e backpressure.
+6. **Evidência:** mostrar métricas e alertas no dashboard, por meio de uma demonstração local ao vivo.
+7. **Maturidade:** apresentar testes, garantias, limitações e próximos passos.
 
-Abrir o vídeo já no painel principal do Observer em
-`http://localhost:8080`.
+A ordem é intencional: comece pelo problema do usuário e só depois aprofunde linguagem e arquitetura. Isso ajuda quem não conhece Go ou NGINX a entender por que o projeto existe.
 
-Fala sugerida:
+---
 
-"Este projeto é um sistema de observabilidade para NGINX Open Source. Ele
-monitora acessos, erros e comportamentos fora do normal em quatro sites
-executados em portas diferentes. Hoje vamos ver por que usamos Go, para quem
-o projeto foi feito, como ele funciona e como demonstrar o sistema na prática."
+## 1. Abertura — slides 1 e 2
 
-## 0:45–1:45 — Por que Go
+**Tempo:** 0:00–1:25
 
-Mostrar brevemente `go.mod`, `internal/pipeline/pipeline.go` e
-`GO_VS_OTHER_LANGUAGES.md`.
+### Slide 1 — GoNginx Observer
 
-Pontos a falar:
+**Fala sugerida:**
 
-- Go foi criado no Google no final dos anos 2000 por Robert Griesemer, Rob Pike
-  e Ken Thompson. A primeira versão pública foi lançada em 2009.
-- O projeto usa Go 1.25.14. O projeto não usa bibliotecas externas no módulo.
-- A linguagem foi escolhida porque o problema exige um processo contínuo,
-  leitura concorrente de dados, baixa memória e implantação simples.
-- Goroutines permitem executar etapas em paralelo dentro do mesmo processo.
-  Channels organizam a comunicação entre os stages do pipeline.
-- O resultado também é um binário único. Isso facilita executar o Observer
-  como um sidecar junto do NGINX.
-- Em benchmark deste projeto, Go com 4 goroutines processou cerca de 1,45 milhão
-  de eventos por segundo, contra 147 mil por segundo com Python em uma rodada
-  sequencial. O ambiente, o hardware e a metodologia estão em
-  `GO_VS_OTHER_LANGUAGES.md`.
+> “Este é o GoNginx Observer, um projeto de observabilidade para NGINX Open Source. A ideia é transformar os registros de acesso do servidor em métricas, alertas e um painel que seja útil tanto para quem está começando quanto para uma equipe técnica.”
 
-Não transformar o vídeo em uma comparação absoluta. Explicar que Python seria
-ótimo para análise de dados e prototipagem, Node.js seria adequado para I/O e
-Java oferece ferramentas maduras para sistemas maiores. Para este problema
-pequeno e contínuo, Go teve a melhor combinação entre concorrência simples,
-baixo consumo e implantação.
+Apresente o nome e o objetivo. Não comece mostrando código.
 
-## 1:45–3:00 — Projeto e domínio
+### Slide 2 — Problema a ser resolvido
 
-Mostrar o diagrama de `README.md` e depois o arquivo
-`nginx/conf.d/default.conf`.
+**Fala sugerida:**
 
-Pontos a falar:
+> “O NGINX Open Source recebe as requisições e registra o que aconteceu em arquivos de log. Isso é uma boa fonte de dados, mas não entrega, por si só, a visão operacional que queremos: acompanhar erros e acessos em tempo real, descobrir os endpoints mais usados, ver IPs ativos e perceber comportamentos fora do normal. O NGINX Plus, que é a edição comercial, inclui recursos avançados de monitoramento e dashboard. Nosso objetivo foi criar uma camada independente para o NGINX Open Source.”
 
-- Premissa: o NGINX já registra acessos em um arquivo JSON Lines.
-- Premissa: o projeto não deve modificar o NGINX nem depender da edição comercial.
-- Usuários principais: administradores de servidores, equipes técnicas e
-  pessoas iniciantes que precisam entender rapidamente se os sites estão
-  funcionando.
-- Domínio de aplicação: monitoramento em tempo real de servidores web.
-- O sistema observa quantidades de acessos, respostas 2xx, 3xx, 4xx e 5xx,
-  páginas mais usadas, IPs ativos, latência e alertas.
-- Os dados ficam em memória e são reiniciados junto do Observer.
-- O acesso é restrito a `localhost`, portanto não exige autenticação nesta
-  demonstração acadêmica.
+**Ponto importante de precisão:** não diga que o NGINX Open Source “não tem nenhuma forma de monitoramento”. Ele fornece logs e informações básicas de status. O problema abordado é a ausência da experiência integrada de painel, rankings e alertas que o projeto implementa.
 
-## 3:00–4:00 — Arquitetura
+---
 
-Mostrar uma visão geral dos diretórios e explicar o fluxo em uma frase:
+## 2. Solução, tecnologias e escolha de Go — slides 3 a 7
 
-"O NGINX recebe a requisição, escreve uma linha no arquivo de log, o Tailer lê
-a linha, os parsers validam em paralelo, o agregador conta os dados e a API
-entrega o resultado ao dashboard."
+**Tempo:** 1:25–4:50
 
-Mostrar estes elementos:
+### Slide 3 — Proposta
 
-- `nginx/conf.d/default.conf`: quatro portas e formatos de resposta.
-- `internal/tailer`: leitura contínua.
-- `internal/logparse`: validação.
-- `internal/pipeline`: goroutines e channels.
-- `internal/metrics`: contadores e histórico.
-- `internal/api`: API REST e dashboard.
-- `compose.yaml`: publicação dos containers e volume compartilhado.
+**Fala sugerida:**
 
-Explicar backpressure de forma simples: se o processamento ficar lento, as
-filas esperam em vez de perder eventos. O arquivo de log funciona como buffer
-durável.
+> “O Observer roda ao lado do NGINX como um sidecar. Ele lê o arquivo JSON Lines em modo somente leitura, valida e agrega os eventos, avalia regras simples de alerta e disponibiliza tudo em uma API REST e em um dashboard. Na demonstração, temos quatro sites em portas diferentes.”
 
-## 4:00–5:15 — Interface para usuários leigos
+Destaque que o projeto não altera o código do NGINX e não utiliza componentes do NGINX Plus.
 
-No `http://localhost:8080`, selecionar o modo leigo.
+### Slide 4 — Tecnologias utilizadas
 
-Explicar:
+**Fala sugerida:**
 
-- "Acessos" substitui o termo requisições para facilitar a leitura.
-- "Páginas com problema" representa erros HTTP.
-- "Tempo de espera" representa a latência média.
-- "Como está o site?" oferece uma leitura textual da situação.
-- A opção "Todo o período" mostra todo o histórico armazenado, não só os
-  últimos 60 segundos.
+> “A stack reúne Go 1.25.14 no Observer e no gerador de tráfego; NGINX Open Source 1.28-alpine para servir os sites e gerar os logs; Docker e Docker Compose v2 para executar os serviços; e um dashboard em HTML, CSS e JavaScript, servido pelo próprio binário Go. A comunicação usa HTTP e API REST; os logs são JSON Lines e as respostas da API são JSON. Também usamos as ferramentas nativas de teste, race detector e fuzzing do Go. Python 3.13 aparece somente no benchmark comparativo.”
 
-Mostrar:
+**Como apresentar:** percorra os quatro grupos do slide (runtime, infraestrutura, interface/comunicação e testes). Não é necessário explicar cada ferramenta; o objetivo é deixar explícita a stack utilizada.
 
-1. Alterar o período.
-2. Usar o filtro de porta.
-3. Buscar por `8082`, `/api` ou uma resposta específica.
-4. Limpar todos os filtros.
+### Slide 5 — Por que Go?
 
-## 5:15–6:30 — Interface avançada
+**Fala sugerida:**
 
-Alternar para o modo avançado.
+> “A aplicação fica em execução contínua e precisa ler dados o tempo todo. A etapa de parsing é a parte mais pesada em CPU, então faz sentido paralelizar os parsers. Go oferece goroutines leves e channels para organizar a passagem de eventos. Além disso, gera um binário nativo e a biblioteca padrão já cobre HTTP, JSON, testes e ferramentas de concorrência. O go.mod deste projeto não tem dependências externas.”
 
-Mostrar:
+Conecte cada característica a uma necessidade do projeto. Evite explicar goroutines ou channels em profundidade neste momento; a arquitetura mostrará isso mais adiante.
 
-- distribuição de status HTTP;
-- endpoints mais acessados;
-- IPs mais ativos;
-- alertas recentes;
-- goroutines;
-- filas brutas e de eventos;
-- linhas lidas, inválidas e agregadas;
-- memória e versão do runtime.
+### Slide 6 — Benchmark
 
-Explicar que os dados técnicos ajudam uma equipe a investigar gargalos e
-comportamentos inesperados. Os alertas são heurísticos e podem indicar pico
-de um usuário, crawler ou teste de carga.
+**Fala sugerida:**
 
-## 6:30–8:00 — Demonstração prática principal
+> “Para não ficar apenas na preferência pela linguagem, comparamos uma tarefa concreta: ler um milhão de linhas JSONL, validar os dados e agregar métricas. Na mediana de cinco rodadas, Go com quatro goroutines chegou a aproximadamente 1,45 milhão de eventos por segundo. Python sequencial ficou perto de 148 mil. Isso representa 9,8 vezes mais vazão nesta tarefa e neste ambiente.”
 
-Abrir uma das páginas, de preferência `http://localhost:8082`.
+Em seguida, apresente a ressalva:
 
-Demonstrar nesta ordem:
+> “Esse resultado não significa que Go seja sempre 9,8 vezes mais rápido. O teste mede apenas parsing e agregação de logs. A variante paralela de Go também usou mais memória que Python: 14,1 MiB contra 11,8 MiB. O ganho tem trade-offs.”
 
-1. Mostrar que a página tem os links para `/api`, `/slow`, `/missing` e
-   `/error`.
-2. Abrir o botão **Gerar testes deste site**.
-3. Clicar uma vez e explicar que o navegador vai fazer tráfego misto por
-   30 segundos.
-4. Voltar ao Observer em `http://localhost:8080`.
-5. Deixar o gráfico de acessos, os indicadores e os alertas atualizarem.
-6. Usar o filtro da porta 8082 para separar esse teste dos demais.
-7. Voltar ao site e aguardar o resumo final de sucessos e problemas.
+**Evite:** comparar esse número com aplicações que usam NumPy, Node.js ou Java. Node.js e Java não foram medidos no benchmark deste projeto.
 
-O teste gera respostas normais, lentas, inexistentes e de erro. Ele existe
-para tornar a demonstração evidente sem exigir terminal ou conhecimento de
-códigos HTTP.
+### Slide 7 — Comparação com outras linguagens
 
-## 8:00–9:00 — Demonstração técnica adicional
+**Fala sugerida:**
 
-Mostrar uma segunda evidência prática:
+> “Python seria uma ótima escolha para prototipagem e análise offline. Node.js atende muito bem I/O assíncrono. Java tem ferramentas maduras e pode alcançar excelente desempenho em serviços de longa duração. Para este caso específico, Go reuniu concorrência direta, paralelismo no mesmo processo, baixo footprint e implantação simples.”
+
+Não leia todos os cartões. Use um exemplo rápido por linguagem e retorne ao motivo principal da escolha.
+
+---
+
+## 3. Arquitetura e funcionamento — slides 8 a 11
+
+**Tempo:** 4:50–8:05
+
+### Slide 8 — Visão geral da arquitetura
+
+**Fala sugerida:**
+
+> “O NGINX recebe as requisições e acrescenta linhas ao arquivo access.jsonl. Esse arquivo fica em um volume compartilhado. O Observer monta o volume somente para leitura, processa as linhas e disponibiliza as métricas pela API e pelo dashboard. Assim, o NGINX continua servindo as páginas sem depender do Observer para responder a cada requisição.”
+
+Aponte o caminho do lado esquerdo para o direito: clientes → NGINX → arquivo → Observer → API/dashboard.
+
+### Slide 9 — Pipeline concorrente e backpressure
+
+**Fala sugerida:**
+
+> “Dentro do Observer, o Tailer lê linhas completas. Um pool de quatro parsers valida o JSON em paralelo. Depois, uma única goroutine agregadora atualiza o Store. Os channels têm capacidade limitada. Se o processamento ficar mais lento, as filas enchem e o Tailer aguarda em vez de descartar eventos. As linhas continuam no arquivo, que funciona como buffer durável, e o NGINX não é desacelerado pelo Observer.”
+
+Se perguntarem por que há um único agregador, explique que isso mantém um único escritor do Store e reduz contenção, simplificando a contagem correta.
+
+### Slide 10 — Métricas e alertas
+
+**Fala sugerida:**
+
+> “O sistema mantém métricas acumuladas desde a inicialização e uma janela móvel dos últimos 60 segundos. Os alertas são heurísticos: um IP com mais de 300 requisições em 60 segundos ou uma proporção de respostas 5xx acima de 20%, desde que existam pelo menos 50 amostras. Eles servem como indicadores para investigação, não como bloqueios automáticos.”
+
+Explique que crawlers, proxies, testes de carga e deploys podem gerar falsos positivos.
+
+### Slide 11 — Dois níveis de leitura
+
+**Fala sugerida:**
+
+> “O modo leigo troca termos técnicos por expressões simples, como ‘acessos’, ‘páginas com problema’ e ‘tempo de espera’. O modo avançado mostra status HTTP, endpoints, IPs, alertas, goroutines e filas. Os filtros permitem isolar uma porta ou um período.”
+
+Não navegue pela interface inteira antes da demonstração. Mostre apenas a diferença de propósito entre os dois modos.
+
+---
+
+## 4. Demonstração ao vivo — slide 12
+
+**Tempo:** 7:35–9:50 (aproximadamente 2 minutos e 15 segundos)
+
+**Não incluir vídeo gravado.** A demonstração será feita no ambiente local durante a apresentação.
+
+### Preparação antes de começar
+
+No terminal, deixe o diretório do projeto aberto e execute:
 
 ```bash
-docker compose exec nginx tail -n 5 /var/log/observer/access.jsonl
+docker compose up -d --build
 ```
 
-Explicar que cada linha contém porta, IP, método, caminho, status, bytes e
-tempo de resposta.
-
-Mostrar a API:
+Confirme que o Observer responde:
 
 ```bash
-curl -s http://localhost:8080/api/v1/metrics
+curl -f http://localhost:8080/healthz
 ```
 
-Destacar a separação entre métricas acumuladas, métricas da janela de 60
-segundos e histórico completo.
+Deixe duas abas preparadas:
 
-Opcional, caso haja tempo:
+- Site de demonstração: `http://localhost:8082`
+- Observer: `http://localhost:8080`
+
+Também é útil deixar o navegador com zoom suficiente para que os indicadores e filtros sejam legíveis.
+
+### Sequência principal
+
+1. Abra `http://localhost:8082` e mostre rapidamente que a página oferece caminhos como `/api`, `/slow`, `/missing` e `/error`.
+2. Clique uma vez em **Gerar testes deste site**. Explique que o navegador fará tráfego misto por até 30 segundos.
+3. Volte para `http://localhost:8080` e mostre o modo leigo: acessos, erros e gráfico atualizando.
+4. Selecione a porta **8082** no filtro para isolar o teste.
+5. Alterne para o modo avançado e aponte a distribuição de status, endpoints, filas e alertas.
+6. Feche a demonstração com a ideia principal: uma ação no site gera eventos no log e esses eventos aparecem no Observer.
+
+**Não espere necessariamente um alerta** no teste misto. O objetivo principal desse botão é produzir respostas normais, lentas, inexistentes e de erro para tornar o fluxo visível.
+
+### Se quiser demonstrar um alerta específico
+
+Use o gerador de carga em um terminal, caso a demonstração principal tenha tempo e o ambiente esteja estável:
 
 ```bash
 docker compose run --rm loadgen -scenario spike -n 400
 ```
 
-Esse cenário concentra requisições em um IP e pode disparar uma regra de alerta.
+Esse cenário concentra requisições em um IP e pode acionar a regra A. Alternativamente, o cenário `errors` gera uma proporção alta de respostas 500 e pode acionar a regra B:
 
-## 9:00–9:45 — Qualidade e exemplos
+```bash
+docker compose run --rm loadgen -scenario errors -n 1500
+```
 
-Mostrar rapidamente:
+### Plano de contingência
 
-- testes unitários;
-- testes de concorrência;
-- race detector;
-- fuzzing do parser;
-- teste de integração com Docker Compose;
-- benchmark com Go e Python;
-- desligamento gracioso;
-- limitação de memória;
-- contagem exata dos eventos.
+Se o dashboard não atualizar como esperado, não fique repetindo cliques sem explicar. Mostre a evidência no log bruto:
 
-Fala sugerida:
+```bash
+docker compose exec nginx tail -n 5 /var/log/observer/access.jsonl
+```
 
-"A qualidade não depende apenas da aparência. O projeto testa a concorrência,
-erros de entrada, limites de memória, integração dos containers e o encerramento
-correto dos processos."
+E, em seguida, a API:
 
-## 9:45–10:00 — Fechamento
+```bash
+curl -s http://localhost:8080/api/v1/metrics
+```
 
-Fala sugerida:
+Isso permite demonstrar que o NGINX está registrando eventos e que o Observer expõe métricas em JSON, mesmo se houver algum problema visual no navegador.
 
-"O projeto combina NGINX, Go e Docker para entregar observabilidade no mesmo
-ambiente da aplicação. O sistema funciona para iniciantes porque apresenta
-acessos e problemas em linguagem simples. Também atende equipes técnicas por
-meio de filtros, APIs e detalhes do pipeline. Go foi uma escolha adequada
-porque a aplicação é concorrente, contínua, pequena e distribuída como
-container."
+---
 
-## Roteiro rápido de demonstração
+## 5. Qualidade, limites e fechamento — slides 13 a 15
 
-Usar este fluxo quando o tempo estiver curto:
+**Tempo:** 10:20–12:20
 
-1. Abrir `http://localhost:8082` e clicar em **Gerar testes deste site**.
-2. Abrir `http://localhost:8080`.
-3. Mostrar o modo leigo e o gráfico avançando.
-4. Selecionar a porta 8082 no filtro.
-5. Alternar para o modo avançado.
-6. Mostrar status, endpoints, filas e alertas.
-7. Executar o comando do log bruto ou mostrar a API.
-8. Encerrar explicando por que Go foi escolhido.
+### Slide 13 — Qualidade e segurança
 
-## Checklist de qualidade do vídeo
+**Fala sugerida:**
 
-### Preparação
+> “A qualidade do projeto não está só na interface. Há testes unitários e de integração, race detector, fuzzing do parser, verificação de contagem exatamente uma vez e teste de desligamento gracioso. O container do Observer roda como usuário não-root, com filesystem somente leitura, log montado em read-only e limite de 64 MiB.”
 
-- Reiniciar o Compose antes da gravação:
+Não é necessário executar os testes durante a apresentação; basta apontar as evidências e explicar por que importam.
 
-  ```bash
-  docker compose down
-  docker compose up -d --build
-  ```
+### Slide 14 — Limitações e evolução
 
-- Confirmar que todas as portas respondem:
+**Fala sugerida:**
 
-  ```bash
-  curl -I http://localhost:8081
-  curl -I http://localhost:8082
-  curl -I http://localhost:8083
-  curl -I http://localhost:8084
-  curl -I http://localhost:8080/healthz
-  ```
+> “O escopo atual é deliberadamente simples: as métricas ficam em memória e reiniciar o Observer zera o estado; há uma única instância; os alertas são heurísticos; e o acesso não tem autenticação, por isso as portas ficam restritas a localhost. Como evolução, podemos exportar métricas para Prometheus, persistir séries em uma TSDB e executar o Observer como sidecar em Kubernetes.”
 
-- Manter o terminal em fonte grande.
-- Abrir o Observer e os sites em abas separadas antes de iniciar.
-- Fechar notificações e aplicações que possam aparecer na tela.
+Reconhecer limites de forma objetiva demonstra domínio do projeto.
 
-### Gravação
+### Slide 15 — Fechamento
 
-- Mostrar o ponteiro ou destacar elementos antes de clicar.
-- Evitar deixar espera sem explicação.
-- Usar áudio claro e pausas curtas.
-- Mostrar o nome completo da linguagem e o motivo da escolha.
-- Mostrar o projeto funcionando antes de aprofundar o código.
-- Usar zoom ou resolução alta para códigos e filtros serem legíveis.
-- Não apresentar detalhes internos sem explicar o valor para o usuário.
+**Fala sugerida:**
 
-### Qualidade
+> “O GoNginx Observer transforma os logs que o NGINX Open Source já produz em visibilidade operacional. Go foi uma escolha adequada porque o serviço é contínuo, concorrente e precisa ser leve para implantação. O resultado atende tanto quem precisa entender rapidamente a saúde do site quanto quem precisa investigar detalhes técnicos. Obrigado — podemos seguir para as perguntas.”
 
-- Gravar em pelo menos 1080p.
-- Usar 30 frames por segundo.
-- Cortar pausas longas, erros de carregamento e repetições.
-- Manter uma única linguagem visual entre a apresentação e o vídeo.
-- Revisar as legendas e corrigir termos em inglês:
-  goroutines, channels, backpressure, sidecar e tailer.
-- Terminar com o fechamento e não deixar o teste continuar fora de contexto.
+---
+
+## Sugestões para apresentar melhor
+
+### 1. Controle o foco
+
+- Não leia os slides. Use-os como mapa visual e desenvolva uma ideia por vez.
+- Dê prioridade ao problema, à proposta e à demonstração. São as partes que tornam o projeto relevante para quem não conhece o código.
+- Nos slides de comparação, não tente ensinar quatro linguagens. Explique somente por que cada uma poderia ser adequada e por que Go foi o encaixe escolhido.
+- Na arquitetura, siga sempre a direção do evento. Evite alternar entre diretórios do código e detalhes da infraestrutura sem necessidade.
+
+### 2. Faça a demonstração parecer uma prova
+
+- Mostre primeiro o site, depois gere tráfego e só então volte ao Observer.
+- Use o filtro de porta 8082 para tornar a relação entre ação e resultado inequívoca.
+- Mostre uma métrica, um erro HTTP e um detalhe do modo avançado. Não é necessário percorrer todos os gráficos.
+- Se houver pouco tempo, não rode o loadgen no terminal; o botão da página já conta a história principal.
+
+### 3. Diferencie evidência de expectativa
+
+- Diga “neste benchmark” ao apresentar os números de desempenho.
+- Informe que Node.js e Java não foram medidos.
+- Ao falar dos alertas, use “sinaliza” ou “indica”, não “detecta ataques” nem “bloqueia usuários”.
+- Ao falar de confiabilidade, explique o backpressure e também reconheça que métricas em memória são perdidas quando o processo reinicia.
+
+### 4. Prepare o ambiente
+
+- Suba os containers antes da apresentação e deixe as abas abertas.
+- Confirme que `localhost:8080` e `localhost:8082` respondem.
+- Aumente a fonte do terminal e o zoom do navegador.
+- Feche notificações e abas que não serão usadas.
+- Tenha o comando de consulta à API pronto como plano B.
+
+### 5. Se o tempo total for menor
+
+Para uma apresentação de aproximadamente 8 minutos, mantenha os slides 1–6, 8–12, 13 e 15. Resuma o slide 7 em uma frase, explique backpressure em 20 segundos e apresente as limitações do slide 14 verbalmente no fechamento. Preserve a demonstração ao vivo; ela é a evidência mais concreta do funcionamento do sistema.
+
+---
+
+## Perguntas que podem surgir
+
+**Por que ler o arquivo de log em vez de criar um módulo para o NGINX?**  
+Porque o arquivo é produzido pelo NGINX Open Source, é durável e permite manter o Observer independente, sem modificar o servidor nem introduzir dependências específicas. O `stub_status` fornece contadores de conexão, mas não substitui o conjunto de métricas e rankings que o projeto agrega.
+
+**O Observer pode desacelerar o NGINX?**  
+O NGINX escreve no arquivo e o Observer lê esse arquivo separadamente. Quando o pipeline fica sobrecarregado, o Observer pausa a leitura; o NGINX continua escrevendo no log.
+
+**Os dados continuam disponíveis depois de reiniciar?**  
+As métricas e alertas do Observer são mantidos em memória e reiniciar o processo zera esse estado. O arquivo de log pertence ao NGINX e tem retenção separada; por padrão, o Observer começa a acompanhar eventos novos.
+
+**Por que um único agregador?**  
+Para manter um único escritor do Store, reduzir contenção e simplificar a garantia de contagem correta dos eventos.
+
+**O sistema identifica ataques ou bloqueia IPs?**  
+Não. Os alertas são heurísticos e não realizam ações automáticas. Eles destacam padrões que merecem investigação.
+
+**O que falta para usar em produção?**  
+Persistência, autenticação e autorização, TLS, agregação distribuída, integração de alertas e observabilidade de longo prazo são evoluções necessárias conforme o ambiente.
